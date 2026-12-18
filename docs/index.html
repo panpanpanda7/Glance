@@ -193,6 +193,11 @@
     <a class="download" href="https://github.com/panpanpanda7/Glance/releases/latest/download/Glance-Setup.zip">Glance をダウンロード（Windows 用、zip ファイル、約 115MB）</a>
   </p>
 
+  <p>
+    最新版: <span id="latest-version">バージョン 0.3.9（2026年12月18日公開）</span>。
+    <a href="https://github.com/panpanpanda7/Glance/releases/latest">この版の変更点</a>
+  </p>
+
   <h2 id="about">Glance について</h2>
 
   <p>
@@ -382,5 +387,22 @@
   </ul>
 </footer>
 
+<!--
+  最新版の番号と公開日を GitHub から読み込む。読み込めないときは、
+  上に書いてある番号がそのまま残る。
+-->
+<script>
+  fetch('https://api.github.com/repos/panpanpanda7/Glance/releases/latest')
+    .then(function (res) { return res.ok ? res.json() : null; })
+    .then(function (release) {
+      if (!release || !/^v\d+(\.\d+)+$/.test(release.tag_name)) return;
+      var date = new Date(release.published_at).toLocaleDateString('ja-JP', {
+        timeZone: 'Asia/Tokyo', year: 'numeric', month: 'long', day: 'numeric'
+      });
+      document.getElementById('latest-version').textContent =
+        'バージョン ' + release.tag_name.slice(1) + '（' + date + '公開）';
+    })
+    .catch(function () {});
+</script>
 </body>
 </html>
