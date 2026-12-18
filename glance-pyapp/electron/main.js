@@ -888,6 +888,9 @@ function createWindow() {
 
   mainWindow.on('closed', () => {
     mainWindow = null;
+    // Glance の画面を閉じたら、開いたままの質問欄も一緒に閉じる
+    // （画面だけ閉じて質問欄が残る、という報告があった）
+    hideQuestionOverlay();
   });
 }
 
@@ -941,12 +944,18 @@ function showQuestionOverlay() {
   // その場で1枚撮るため、「押しても何も起きない」状態を作らない。
   createQuestionOverlayWindow();
   
+  // 前回の入力や状態を残さない（窓は使い回しているため）。
+  // 作った直後は読み込み中で、まだ初期状態なので送らなくてよい
+  if (!questionOverlayWindow.webContents.isLoading()) {
+    questionOverlayWindow.webContents.send('question-overlay-shown');
+  }
+
   // showInactiveを使用してアクティブにせずに表示
   questionOverlayWindow.showInactive();
   
   // 少し遅延してからフォーカスを当てる（画面切り替えを最小限に）
   setTimeout(() => {
-    questionOverlayWindow.focus();
+    if (questionOverlayWindow) questionOverlayWindow.focus();
   }, 50);
 }
 
@@ -986,8 +995,21 @@ function createTray() {
   }
 
   tray = new Tray(trayIcon);
-  
-  const contextMenu = Menu.buildFromTemplate([
+  tray.setToolTip('Glance - AI画面読み上げ');
+  tray.setContextMenu(buildTrayMenu());
+}
+
+// ダウンロード済みで、次に終了したときに入る新しい版（なければ null）
+let pendingUpdateVersion = null;
+
+/**
+ * トレイのメニュー。項目名は説明書（docs/manual.txt）の言い方に揃える。
+ * 新しい版を取ってきたあとは「終了」に更新が入ることを書き添える。
+ * 画面を閉じても Glance は終わらず、更新はここから終了したときにしか
+ * 入らないため（「自動更新されない」という報告があった）
+ */
+function buildTrayMenu() {
+  return Menu.buildFromTemplate([
     {
       label: 'Glanceを表示',
       click: () => {
@@ -999,7 +1021,7 @@ function createTray() {
       }
     },
     {
-      label: '画面を読み上げ',
+      label: '画面を説明',
       click: () => handleScreenCapture()
     },
     {
@@ -1007,11 +1029,11 @@ function createTray() {
       click: () => handleScreenCapture('overview')
     },
     {
-      label: '事前キャプチャ（説明なし）',
+      label: '画面を取り込む（説明なし）',
       click: handlePrepareCapture
     },
     {
-      label: '詳細分析',
+      label: '詳しく説明',
       click: handleDetailedAnalysis
     },
     { type: 'separator' },
@@ -1048,15 +1070,14 @@ function createTray() {
     },
     { type: 'separator' },
     {
-      label: '終了',
+      label: pendingUpdateVersion
+        ? `終了して新しい版（${pendingUpdateVersion}）に更新`
+        : '終了',
       click: () => {
         app.quit();
       }
     }
   ]);
-
-  tray.setToolTip('Glance - AI画面読み上げ');
-  tray.setContextMenu(contextMenu);
 }
 
 /**
@@ -1581,10 +1602,13 @@ async function setupAutoUpdater() {
     });
     autoUpdater.on('update-downloaded', (info) => {
       console.log(`⬆️  ${info.version} をダウンロードしました。次回終了時に更新されます`);
+      pendingUpdateVersion = info.version;
+      if (tray) tray.setContextMenu(buildTrayMenu());
       if (mainWindow) {
         mainWindow.webContents.send('log-message',
           `[INFO] 新しいバージョン ${info.version} を次回終了時に適用します`);
       }
+      notifyUpdateReady(info.version);
     });
     autoUpdater.on('error', (err) => {
       console.error('⚠️  自動更新の確認に失敗しました:', err?.message || err);
@@ -1593,6 +1617,22 @@ async function setupAutoUpdater() {
     await autoUpdater.checkForUpdates();
   } catch (error) {
     console.error('⚠️  自動更新を初期化できませんでした:', error?.message || error);
+  }
+}
+
+/**
+ * 新しい版の準備ができたことを、画面と読み上げで一度だけ伝える。
+ * 画面を閉じただけでは更新されないので、終了のしかたまで伝える
+ */
+function notifyUpdateReady(version) {
+  const send = () => {
+    if (mainWindow) mainWindow.webContents.send('update-ready', { version });
+  };
+  if (!mainWindow) return;
+  if (mainWindow.webContents.isLoading()) {
+    mainWindow.webContents.once('did-finish-load', send);
+  } else {
+    send();
   }
 }
 
@@ -1901,6 +1941,8 @@ ipcMain.handle('stop-speaking', async () => {
 // 説明書の本文（Glance の画面で読む）
 // バックエンドの URL。ポートが決まる前は null を返す
 ipcMain.handle('get-backend-url', () => backendUrlResolved ? PYTHON_API_URL : null);
+
+ipcMain.handle('get-app-version', () => app.getVersion());
 
 ipcMain.handle('get-manual', () => {
   try {

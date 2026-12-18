@@ -14,5 +14,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // キャンセル
   cancelQuestion: () => {
     ipcRenderer.send('overlay-question-cancel');
+  },
+
+  // 窓を開き直したとき（入力欄を空に戻すため）
+  onShown: (callback) => {
+    ipcRenderer.on('question-overlay-shown', () => callback());
   }
 });

@@ -70,18 +70,6 @@
       margin-top: 8px;
       text-align: center;
     }
-
-    .loading {
-      display: none;
-      text-align: center;
-      font-size: 14px;
-      color: #666;
-      margin-top: 10px;
-    }
-
-    .loading.show {
-      display: block;
-    }
   </style>
 </head>
 <body>
@@ -90,26 +78,43 @@
     <p class="subtitle">直前にキャプチャした画面について質問できます</p>
     
     <textarea id="question-input" 
+              aria-label="画面への質問。Enter で送信、Esc で取り消し"
               placeholder="例: 画面上のグラフの最大値は何ですか？"
               autofocus></textarea>
     
     <div class="hint">
       <strong>Enter</strong>: 送信 | <strong>Escape</strong>: キャンセル
     </div>
-    
-    <div id="loading" class="loading">質問を分析中...</div>
   </div>
 
   <script>
     const questionInput = document.getElementById('question-input');
-    const loading = document.getElementById('loading');
+
+    // この窓は閉じずに隠して使い回す（main.js）。開くたびに空の入力欄へ戻す。
+    // 以前は送信時に入力欄を無効にして「質問を分析中」を出したまま隠していたため、
+    // 次に開くと入力できず、Esc も効かない欄が出ていた（利用者からの報告）
+    function resetForm() {
+      questionInput.value = '';
+      questionInput.disabled = false;
+      questionInput.focus();
+    }
+
+    window.electronAPI.onShown(resetForm);
 
     // 自動フォーカス（少し遅延）
     setTimeout(() => {
       questionInput.focus();
     }, 100);
 
-    // キーボードイベント
+    // Esc は窓のどこに焦点があっても取り消しにする
+    document.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        cancelQuestion();
+      }
+    });
+
     questionInput.addEventListener('keydown', (e) => {
       // 日本語入力の変換中（IME オン）の Enter は「変換の確定」であって送信ではない。
       // isComposing を見ないと、変換を確定した瞬間にそのまま送信されてしまう。
@@ -119,13 +124,10 @@
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         submitQuestion();
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        cancelQuestion();
       }
     });
 
-    // 質問送信
+    // 質問送信。窓はすぐ隠れ、結果は Glance の画面と読み上げで伝える
     function submitQuestion() {
       const questionText = questionInput.value.trim();
       
@@ -134,16 +136,13 @@
         return;
       }
 
-      // ローディング表示
-      questionInput.disabled = true;
-      loading.classList.add('show');
-      
-      // メインプロセスに質問を送信
       window.electronAPI.submitQuestion(questionText);
+      questionInput.value = '';
     }
 
     // キャンセル
     function cancelQuestion() {
+      questionInput.value = '';
       window.electronAPI.cancelQuestion();
     }
   </script>

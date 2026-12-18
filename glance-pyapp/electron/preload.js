@@ -39,6 +39,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // 説明書の本文（docs/manual.txt）を取得する
   getManual: () => ipcRenderer.invoke('get-manual'),
 
+  // いまの版（設定画面に表示）
+  getAppVersion: () => ipcRenderer.invoke('get-app-version'),
+
+  // 新しい版をダウンロードし終えたとき
+  onUpdateReady: (callback) => {
+    ipcRenderer.on('update-ready', (_event, data) => callback(data));
+  },
+
   // トレイのメニューから「説明書を開く」が選ばれた
   onShowManual: (callback) => {
     ipcRenderer.on('show-manual', () => callback());

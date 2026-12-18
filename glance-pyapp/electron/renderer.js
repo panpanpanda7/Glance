@@ -342,6 +342,44 @@ function finalizeAiMessage(msg, timestamp) {
   scrollChatToBottom();
 }
 
+// 新しい説明が出たら、その説明を選んだ状態にしておく。
+// Glance の画面が裏にあるあいだに選んでおけば、Alt+Tab で切り替えたとき
+// スクリーンリーダーは最新の説明を読む。以前は前に選んだ古い説明に焦点が
+// 残っていて、切り替えるとそれが読まれた（NVDA の利用者からの報告）。
+// 画面が手前にあるときは動かさない。説明は生成しながら読み上げ済みで、
+// ここで焦点を移すと全文がもう一度読まれてしまうため
+function selectLatestIfInBackground(msg) {
+  if (!msg || document.hasFocus()) return;
+  if (isSubViewOpen()) return;
+  if (questionModal && questionModal.style.display === 'block') return;
+  if (isTypingTarget(document.activeElement)) return;
+  const root = msg.root || msg;
+  root.focus({ preventScroll: true });
+}
+
+// ==========================================
+// 版数と自動更新
+//
+// 新しい版は起動時に裏でダウンロードし、通知領域のメニューから終了したときに
+// 入る。画面を閉じただけでは Glance は終わらないので、準備ができたら
+// 終了のしかたまで伝える。画面にも残し、聞き逃しても後でたどれるようにする
+// ==========================================
+const appVersionText = document.getElementById('app-version');
+window.electronAPI.getAppVersion().then((version) => {
+  if (appVersionText && version) appVersionText.textContent = `Glance バージョン ${version}`;
+}).catch(() => {});
+
+window.electronAPI.onUpdateReady(({ version }) => {
+  const text = `新しい版 ${version} を準備しました。` +
+    '通知領域の Glance のメニューから「終了」を選ぶと更新されます。';
+  const msg = createMessage('ai');
+  msg.root.classList.add('guide');
+  msg.bubble.textContent = `⬆️ ${text}`;
+  finalizeAiMessage(msg);
+  enqueueSpeech(text);
+  announce(text);
+});
+
 // ==========================================
 // 初回案内（インストール後1回のみ）
 // ==========================================
@@ -425,6 +463,7 @@ window.electronAPI.onCapturePrepared((data) => {
   msg.root.classList.add('guide');
   msg.bubble.textContent = `📌 ${time} の画面を記録しました。このあとの「詳しく説明」「質問」は、この画面について答えます。`;
   finalizeAiMessage(msg, data && data.timestamp);
+  selectLatestIfInBackground(msg);
 });
 
 /**
@@ -498,6 +537,7 @@ window.electronAPI.onAnalysisResult((data) => {
       announce(notice);
     }
     finalizeAiMessage(currentAiMsg, data.timestamp);
+    selectLatestIfInBackground(currentAiMsg);
     const isFirstRecognition = !data.isDetailed && !data.isQuestion;
     currentAiMsg = null;
     if (isFirstRecognition) {
@@ -531,6 +571,8 @@ window.electronAPI.onStatusUpdate((data) => {
     const time = document.createElement('span');
     time.textContent = formatTime();
     currentAiMsg.meta.appendChild(time);
+    updateMessageLabel(currentAiMsg);
+    selectLatestIfInBackground(currentAiMsg);
     currentAiMsg = null;
   }
 });
